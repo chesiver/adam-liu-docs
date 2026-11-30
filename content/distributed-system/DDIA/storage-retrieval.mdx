@@ -10,7 +10,7 @@
 - **Both need a write-ahead log** to survive a crash: the LSM-tree to rebuild the memtable, the B-tree to repair half-finished page writes.
 - **Bloom filters** let an LSM-tree skip files that can't contain a key.
 - **Column storage** reads only the columns a query needs, compresses well, and suits vectorized execution. Writes are batched, LSM-style.
-- **In-memory databases** are fast mainly because they avoid encoding data for disk, not because they avoid disk reads.
+- **In-memory databases** beat a disk-based one even when its data is fully cached, because they avoid the overhead of disk-oriented design (buffer pool, page formats, and in some designs locks and latches). If the data doesn't fit in cache, avoiding disk reads is the bigger win.
 
 | | LSM-tree | B-tree | Column store |
 | --- | --- | --- | --- |
@@ -223,8 +223,23 @@ The disk is merely used as an append-only log for durability, and reads are serv
 Products such as VoltDB, SingleStore (formerly MemSQL), and Oracle TimesTen are in-memory databases. Redis and Couchbase provide weak durability
 by default, because they write to disk asynchronously.
 
-In-memory databases can be faster because they can avoid the overheads of encoding in-memory data structures in a form that
-can be written to disk.
+Why are they faster? It depends on whether the data would fit in a disk-based database's cache:
+- **If it doesn't fit,** the disk-based database has to read from disk, and avoiding those reads is the main advantage.
+- **If it fits,** the disk-based database rarely reads from disk either. In-memory databases can still be faster, because they avoid the overheads
+of a disk-oriented design, such as encoding data structures in a form that can be written to disk.
+
+[OLTP Through the Looking Glass](https://faculty.cc.gatech.edu/~jarulraj/courses/4420-s19/papers/02-inmemory/hstore-lookingglass.pdf) (2008)
+measured a disk-based database with all of its data in memory. Most of the work was overhead, from four sources:
+- **Buffer management:** finding pages in the buffer pool, and records inside them.
+- **Locking:** transaction locks.
+- **Latching:** protecting shared data structures between threads.
+- **Logging:** writing the recovery log.
+
+Dropping disk pages removes most of the first. Removing locks and latches takes a different design, such as VoltDB's single thread per partition, and
+a durable database still has to write a log or replicate.
+
+A [2025 follow-up](https://vldb.org/cidrdb/2025/oltp-through-the-looking-glass-16-years-later-communication-is-the-new-bottleneck.html) argues that
+the dominant cost is now communication between the client and the database.
 
 Another interesting area is that in-memory databases may provide data models that are difficult to implement with disk-based indexes, such as the priority queues and sets in Redis.
 
