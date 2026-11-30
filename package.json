@@ -4,8 +4,7 @@
   "description": "Nextra docs template",
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "next build --webpack",
-    "postbuild": "pagefind --site .next/server/app --output-path public/_pagefind",
+    "build": "node scripts/build.mjs",
     "start": "next start",
     "lint": "eslint --fix --ext .ts,.tsx .",
     "deploy": "vercel deploy --env VERCEL_FORCE_NO_BUILD_CACH=1 --force"
