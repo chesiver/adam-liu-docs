@@ -1,9 +1,9 @@
-## Embedding
+# Embedding
 
 https://go.dev/ref/spec#Struct_types
 
 > A field declared with a type but no explicit field name is called an embedded field. An embedded field must be specified as a type name T 
-or as a pointer to a non-interface type name *T, and T itself may not be a pointer type. The unqualified type name acts as the field name.
+or as a pointer to a non-interface type name *T, and T itself may not be a pointer type or type parameter. The unqualified type name acts as the field name.
 
 ```go
 // A struct with four embedded fields of types T1, *T2, P.T3 and *P.T4
@@ -28,9 +28,15 @@ struct {
 
 > A field or method f of an embedded field in a struct x is called promoted if x.f is a legal selector that denotes that field or method f.
 
-> Promoted fields act like ordinary fields of a struct **except that they cannot be used as field names in composite literals of the struct**.
+> Promoted fields act like ordinary fields of a struct.
 
-[Example](https://go.dev/play/p/gZO3I-uZtC9)
+Since Go 1.27, a promoted field can also be a key in a struct literal. Earlier versions, and modules whose `go.mod`
+declares an earlier Go version, only accept the struct's own fields there, so you have to write out the embedded struct.
+
+Two rules apply to promoted keys:
+
+- The embedded fields on the way to the promoted field must not be pointers.
+- You can't set a promoted field and the embedded struct that contains it in the same literal.
 
 ```go
 package main
@@ -48,16 +54,17 @@ type B struct {
 }
 
 func main() {
-	// b := B{Val: 1} // this doesn't work
-	b := B{A{Val: 1}}
-	fmt.Printf("%+v\n", b)
+	b1 := B{A: A{Val: 1}} // works in every version
+	b2 := B{Val: 1}       // needs Go 1.27
+	// b3 := B{A: A{}, Val: 1} // invalid: Val is a field inside A
+	fmt.Printf("%+v\n", b1) // {A:{Val:1}}
+	fmt.Printf("%+v\n", b2) // {A:{Val:1}}
 }
-
 ```
 
 ### Method Sets
 
-> Given a struct type S and a named type T, promoted methods are included in the method set of the struct as follows:
+> Given a struct type S and a type name T, promoted methods are included in the method set of the struct as follows:
 > - If S contains an embedded field T, the method sets of S and *S both include promoted methods with receiver T. 
 The method set of *S also includes promoted methods with receiver *T.
 > - If S contains an embedded field *T, the method sets of S and *S both include promoted methods with receiver T or *T.
@@ -92,15 +99,19 @@ type C struct {
 func main() {
 	b, c := B{A{}}, C{&A{}}
 	b.TestMethod1()
-	b.TestMethod2() /** 
-        This actually works. But it is a shorthand for(&b.A).TestMethod2(). 
-        However, B's method set doesn't include TestMethod2
-    */
+	// This works because b is addressable: it is shorthand for (&b.A).TestMethod2().
+	// However, B's method set doesn't include TestMethod2, only *B's does.
+	b.TestMethod2()
 	c.TestMethod1()
 	c.TestMethod2()
 }
 
 ```
 
+### Embedding Is Not Inheritance
 
-
+- The receiver of a promoted method is the embedded value, not the outer struct. A method of `A` can't see the fields
+of `B`, even when it is called as `b.Method()`.
+- `B` can't be used where an `A` is expected. Pass `b.A` instead.
+- If `B` declares a field or method with the same name, it hides the one from `A`. The hidden one is still reachable as `b.A.Name`.
+- If two embedded types promote the same name at the same depth, neither is promoted, and using `b.Name` is a compile error.

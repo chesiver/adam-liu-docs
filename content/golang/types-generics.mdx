@@ -1,30 +1,51 @@
-## Useful Concepts of Golang's Type System
+# Useful Concepts of Golang's Type System
 
 I feel like nothing is more accurate than golang's official spec, but reading the whole spec doc 
 could be really time-consuming.
 
 Also I think deep understanding of golang's original type system is crucial for using golang generics properly.
-So I quote some important concepts here.
+So I quote some important concepts here. Quotes are from the spec for Go 1.27.
 
 ### [Types](https://go.dev/ref/spec#Types)
 
 **Type set** of interface types
 
-> An interface type defines a type set. A variable of interface type can store a value of any type that is in the type set of the interface
+> An interface type defines a type set. A variable of interface type can store a value of any type that is in the type set of the interface. Such a type is said to implement the interface.
 
 > In its most basic form an interface specifies a (possibly empty) list of methods. 
 The type set defined by such an interface is the set of types which implement all of those methods, 
 and the corresponding method set consists exactly of the methods specified by the interface
 
-> In a slightly more general form an interface T may use a (possibly qualified) interface type name E as an interface element
+> In a slightly more general form an interface T may use a (possibly qualified) interface type name E as an interface element. This is called embedding interface E in T.
 
 > The type set of T is the intersection of the type sets defined by T's explicitly declared methods and the type sets of T’s embedded interfaces
+
+> In their most general form, an interface element may also be an arbitrary type term T, or a term of the form ~T
+specifying the underlying type T, or a union of terms t1|t2|…|tn
+
+```go
+// All types whose underlying type is an integer or a string
+type Key interface {
+	~int | ~int64 | ~string
+}
+```
+
+Interfaces with type terms, or that embed `comparable`, can only be used as type constraints, not as the type of a variable.
 
 **Implementing** an interface
 
 > A type T implements an interface I if
 > - T is not an interface and is an element of the type set of I; or
 > - T is an interface and the type set of T is a subset of the type set of I. 
+
+**Satisfying** a type constraint
+
+> A type T satisfies a constraint C if
+> - T implements C; or
+> - C can be written in the form `interface{ comparable; E }`, where E is a basic interface and T is comparable and implements E.
+
+The second case, added in Go 1.20, is why `any` satisfies `comparable` without implementing it. The price is that
+comparing two such values with `==` can panic at run time, if they hold a type like a slice.
 
 ### [Properties of types and values](https://go.dev/ref/spec#Properties_of_types_and_values)
 
@@ -36,13 +57,18 @@ the corresponding underlying type is T itself.
 > Otherwise, T's underlying type is the underlying type of the type to which T refers in its declaration. 
 For a type parameter that is the underlying type of its type constraint, which is always an interface.
 
-**Core types**
+**Core types (removed in Go 1.25)**
+
+Older versions of the spec defined the **core type** of an interface, and many articles on generics still use the term:
 
 > An interface T has a core type if one of the following conditions is satisfied:
 >
 > 1. There is a single type U which is the underlying type of all types in the type set of T; or
 > 2. the type set of T contains only channel types with identical element type E, and all directional channels have the same direction.
 
+Go 1.25 removed the notion from the spec. Each place that used it now states its own rule, with no change to existing
+programs. For example, a composite literal of a type parameter requires that all types in its type set have the same underlying type.
+See [Goodbye core types](https://go.dev/blog/coretypes).
 
 ### [Constants](https://go.dev/ref/spec#Constants)
 
@@ -72,7 +98,7 @@ const Φ = iota*1i - 1/1i   //            (untyped complex constant)
 
 ### Generics
 
-#### [Type Instantiations](https://tip.golang.org/ref/spec#Instantiations)
+#### [Type Instantiations](https://go.dev/ref/spec#Instantiations)
 
 {/* [Generic types must be instantiated when they are used](https://stackoverflow.com/a/71282839) */}
 
@@ -85,28 +111,63 @@ type parameter list    type arguments    after substitution
 [P comparable]         any               any satisfies (but does not implement) comparable
 ```
 
-#### [Type Inference](https://tip.golang.org/ref/spec#Type_inference)
+#### [Type Inference](https://go.dev/ref/spec#Type_inference)
 
+A use of a generic function can omit type arguments that the compiler can infer. Go 1.21 rewrote this part of the spec:
+inference now solves a set of **type equations**. The older terms "function argument type inference" and
+"constraint type inference" correspond to the two kinds of equations:
 
-> 1. apply function argument type inference to all typed ordinary function arguments
-> 2. apply constraint type inference
-> 3. apply function argument type inference to all untyped ordinary function arguments using the default type for each of the untyped function arguments
-> 4. apply constraint type inference
+- **X ≡A Y**: X and Y match under the assignment rules. Each function argument that isn't an untyped constant gives one such equation.
+- **P ≡C C**: the type parameter P satisfies its constraint C. Each type parameter gives one.
 
-**Type Unification**
+Assigning a generic function to a variable of a function type, or passing it as an argument, also gives an ≡A equation.
+Go 1.27 extended this to all assignment contexts, such as conversions.
 
-> Unification works by comparing the structure of pairs of types: their structure disregarding type parameters must be identical, and types other than type parameters must be equivalent
+The equations are solved in two phases:
 
-> If T1 and T2 are type parameters, []map[int]bool can be unified with any of the following:
+> 1. The type equations are solved for the bound type parameters using type unification. If unification fails, type inference fails.
+> 2. For each bound type parameter Pk for which no type argument has been inferred yet and for which one or more pairs (cj, Pk)
+> with that same type parameter were collected, determine the constant kind of the constants cj in all those pairs the same way as for
+> constant expressions. The type argument for Pk is the default type for the determined constant kind.
+
+So typed arguments take precedence over untyped constants. When several untyped constants share a type parameter, their kinds are
+combined: for `func Add[T int | float64](a, b T) T`, the call `Add(1, 2.5)` infers `float64`. Before Go 1.21 it was an error.
+
+Example from the spec:
+
+```go
+// dedup returns a copy of the argument slice with any duplicate entries removed.
+func dedup[S ~[]E, E comparable](S) S { … }
+
+type Slice []int
+var s Slice
+s = dedup(s)   // same as s = dedup[Slice, int](s)
+```
+
+```
+Slice ≡A S      (1) from the function argument
+S     ≡C ~[]E   (2) from the constraint
+
+S ➞ Slice       from (1)
+E ➞ int         from (2), because the underlying type of Slice is []int
+```
+
+**[Type Unification](https://go.dev/ref/spec#Type_unification)**
+
+> Type unification recursively compares the LHS and RHS types of an equation, where either or both types may be or contain bound type parameters,
+and looks for type arguments for those type parameters such that the LHS and RHS match
+(become identical or assignment-compatible, depending on context).
+
+If T1 and T2 are bound type parameters, `[]map[int]bool` can be unified with any of the following:
 
 ```
 []map[int]bool   // types are identical
-T1               // adds T1 → []map[int]bool to substitution map
-[]T1             // adds T1 → map[int]bool to substitution map
-[]map[T1]T2      // adds T1 → int and T2 → bool to substitution map
+T1               // adds T1 ➞ []map[int]bool to the map
+[]T1             // adds T1 ➞ map[int]bool to the map
+[]map[T1]T2      // adds T1 ➞ int and T2 ➞ bool to the map
 ```
 
-> []map[int]bool cannot be unified with any of
+`[]map[int]bool` cannot be unified with any of:
 
 ```
 int              // int is not a slice
@@ -115,22 +176,17 @@ struct{}         // a struct is not a slice
 []map[T1]string  // map element types don't match
 ```
 
-**Function argument type inference**
+#### Self-Referential Constraints
 
-> Function argument type inference infers type arguments from function arguments: 
-if a function parameter is declared with a type T that uses type parameters, 
-unifying the type of the corresponding function argument with T may infer type arguments 
-for the type parameters used by T.
+Since Go 1.26, a generic type may refer to itself in its own type parameter list. An `Adder` can require a type that is like itself:
 
-**Constraint type inference**
+```go
+type Adder[A Adder[A]] interface {
+	Add(A) A
+}
+```
 
-> If a type parameter P has a constraint with a core type C, unifying P with C may infer additional type arguments, 
-either the type argument for P, or if that is already known, possibly the type arguments for type parameters used in C
-
-
-#### Examples - Error when instantiate with empty-type-set interface constraint
-
-Sort of related https://github.com/golang/go/issues/51470
+#### Example - Error When Instantiating a Constraint With an Empty Type Set
 
 > Implementation restriction: A compiler need not report an error if an operand's type is a type parameter 
 with an empty type set. Functions with such type parameters cannot be instantiated; 
@@ -152,7 +208,7 @@ type A2 struct{}
 
 func (*A2) Required() {}
 
-// This might result in interface with empty type set
+// The type set is empty if *U has no Required method
 type B[U any] interface {
 	X
 	*U
@@ -166,7 +222,7 @@ func CreateC[T B[U], U any](_ *U) *C[T, U] {
 }
 
 func main() {
-	// CreateC(&A1{}) // will cause failure
+	// CreateC(&A1{}) // compile error: *A1 has no method Required
 	CreateC(&A2{})
 }
 ```
@@ -179,10 +235,10 @@ func main() {
 
 #### Basic
 
-Get Type/Kind/Value from a interface value
+Get Type/Kind/Value from an interface value
 
 ```go copy
-var x interface{} = 3.4
+var x any = 3.4
 v := reflect.ValueOf(x)
 fmt.Println("type:", v.Type())
 fmt.Println("kind is float64:", v.Kind() == reflect.Float64)
@@ -192,10 +248,12 @@ fmt.Println("value:", v.Float())
 ```console
 type: float64
 kind is float64: true
-value: 3.4  
+value: 3.4
 ```
 
-Set Value for a interface value whose underlying type is a pointer
+To set a value, pass a pointer and call `Elem`. A `Value` can be changed only if it is addressable and was not obtained through
+unexported struct fields. `reflect.ValueOf(x)` holds a copy of `x`, so it can't be set. Check with `CanSet`, because setting anyway panics.
+
 ```go copy
 var x float64 = 3.4
 p := reflect.ValueOf(&x)
@@ -209,7 +267,14 @@ fmt.Printf("x: %v\n", x)
 ```console
 x: 3.4
 CanSet: true
-x: 7.1 
+x: 7.1
+```
+
+#### With Generics
+
+```go
+t := reflect.TypeFor[error]()           // Go 1.22, the Type of a type argument, works for interfaces too
+f, ok := reflect.TypeAssert[float64](v) // Go 1.25, like v.Interface().(float64) without the extra allocation
 ```
 
 #### Advanced

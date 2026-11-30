@@ -1,15 +1,15 @@
-## Method Declaration
+# Method Declaration
 
 https://go.dev/ref/spec#Method_declarations
 
 > A method is a function with a **receiver**. A method declaration binds an identifier, the method name, to a method, 
 and associates the method with the receiver's base type.
 
-### When to Use Value Receiver
+### Value or Pointer Receiver
 
 https://stackoverflow.com/questions/27775376/value-receiver-vs-pointer-receiver
 
-https://github.com/golang/go/wiki/CodeReviewComments#receiver-type
+https://go.dev/wiki/CodeReviewComments#receiver-type
 
 - If the receiver is a **map, func or chan**, don't use a pointer to them. 
 - If the receiver is **a slice and the method doesn't reslice or reallocate the slice**, don't use a pointer to it.
@@ -28,7 +28,14 @@ if a value is passed to a value method, an on-stack copy can be used instead of 
 - Finally, when in doubt, use a pointer receiver.
 
 
-**Both value receiver and pointer receiver methods can be invoked on a correctly-typed pointer or non-pointer**.
+**You can call both kinds of methods on a pointer or on a value, as long as the value is addressable.** The compiler
+inserts the `&` or `*` for you. Variables, slice elements and fields of addressable structs are addressable. Map elements
+and function return values are not, so they can't be used to call pointer receiver methods:
+
+```go
+m := map[string]Counter{"a": {}}
+m["a"].Inc() // compile error if Inc has a pointer receiver
+```
 
 Regardless of what the method is called on, within the method body the identifier of the receiver refers to a by-copy value when a value receiver is used, 
 and a pointer when a pointer receiver is used: [Example](https://go.dev/play/p/3WHGaAbURM)
@@ -44,10 +51,10 @@ https://go.dev/ref/spec#Method_sets
 https://stackoverflow.com/questions/33587227/method-sets-pointer-vs-value-receiver/33591156#33591156
 
 If you have a T and it is addressable you can call methods that have a receiver type of *T as well as methods that have a receiver type of T, 
-because **the method call t.Meth() will be equivalent to (&t).Meth()**.
+because **for a method with receiver type `*T`, the call `t.Meth()` is equivalent to `(&t).Meth()`**.
 
 If you have an interface I, and some or all of the methods in I's method set are provided by methods with a receiver of *T 
-(with the remainder being provided by methods with a receiver of T), then ***T satisfies the interface I, but T doesn't**. 
+(with the remainder being provided by methods with a receiver of T), then **`*T` satisfies the interface I, but T doesn't**. 
 That is because *T's method set includes T's, but not the other way around (back to the first point again).
 
 [Example](https://go.dev/play/p/cScTYeTQo-c)
@@ -84,24 +91,47 @@ type D interface {
 func main() {
 	b, c := B{A{}}, C{&A{}}
 	b.TestMethod1()
-	b.TestMethod2() // This actually works. But it is a shorthand for(&b.A).TestMethod2()
+	b.TestMethod2() // This works because b is addressable: it is shorthand for (&b.A).TestMethod2()
 	c.TestMethod1()
 	c.TestMethod2()
-	// var d1 D = b // This does't work.
+	// var d1 D = b // This doesn't work: B's method set has no TestMethod2. &b would work.
 	var d2 D = c
 	fmt.Println(d2)
 }
 ```
 
-You can mix and match methods with value receivers and methods with pointer receivers, and use them with variables containing values and pointers, 
-without worrying about which is which. Both will work, and the syntax is the same. However, if methods with pointer receivers are needed to satisfy an interface, 
-then only a pointer will be assignable to the interface — a value won't be valid
+The language lets you mix value and pointer receivers on one type, and calls on addressable variables look the same either way.
+Interfaces are where it matters: if an interface needs a method with a pointer receiver, only a pointer can be assigned to it.
+This is one reason for the advice above not to mix receiver types.
+
+### Generic Methods
+
+Since Go 1.27, a method can declare its own type parameters, in addition to those of its receiver:
+
+```go
+type List[E any] []E
+
+// Apply returns the list obtained from applying f to each element of l.
+func (l List[E]) Apply[F any](f func(E) F) List[F] {
+	r := make(List[F], len(l))
+	for i, x := range l {
+		r[i] = f(x)
+	}
+	return r
+}
+```
+
+Interface methods still can't declare type parameters, and a generic method can't implement an interface method.
 
 ### Value Copy for Value Receiver
 
-> Calling value receiver methods through interfaces always creates extra copies of your values.
+A method with a value receiver works on a copy of the value. That is also true when it is called through a pointer, or through
+an interface that holds a pointer: the pointer is dereferenced and the value is copied into the receiver.
 
-[Example](https://go.dev/play/p/RzQMOMW-1I3)
+Storing a value (not a pointer) in an interface makes another copy, because the interface keeps its own. The compiler can
+sometimes optimize copies away, so measure before relying on their cost.
+
+In this [example](https://go.dev/play/p/RzQMOMW-1I3) the two addresses differ, because the method gets a copy:
 
 ```go
 package main

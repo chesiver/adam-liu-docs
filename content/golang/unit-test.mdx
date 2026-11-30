@@ -1,66 +1,110 @@
+# Unit Test
+
 ## About Dependency Injection
 
-#### Use DI Widely as Java Boy
+### Use DI Widely as Java Boy
 
-Since I started my career at Oracle and moved to Amazon, I became mostly familar with Java.
-In AWS, a lightweight depenedency injection framework https://github.com/google/dagger was heavily used. At that time
+Since I started my career at Oracle and moved to Amazon, I became mostly familiar with Java.
+In AWS, [Dagger](https://github.com/google/dagger), a dependency injection framework that generates code at compile time, was heavily used. At that time
 I noticed many of my teammates somehow abused its usage and injected some dependencies which were better organized
 as global singletons.
 
-#### Gophers dislike DI Library
+### Gophers Dislike DI Libraries
 
 https://stackoverflow.com/a/60271405
 
-In Bytedance, most services are written in golang and things become completely opposite. Denpendencies are 
-mostly defined as global variable and initialized in init() function.
+In Bytedance, most services are written in golang and things are the complete opposite. Dependencies are
+mostly defined as global variables and initialized in `init()` functions.
 
-This caused serious problems when writing unit tests. If one dependenciy is global, then one can only create one corresponding 
-global mock object. Then imaging we have a 2 concurrently running tests which need different behaviors of this mock...  
+This causes serious problems when writing unit tests. If a dependency is global, there is only one place to put its mock.
+Now imagine two tests running concurrently (with `t.Parallel()`) that need different behaviors from this mock: each overwrites
+the other's, and it is a data race. Work in `init()` is also hard to skip, because it runs as soon as a test imports the package.
 
-#### Manually Do DI
+### Do DI Manually
 
-DI libraries are indeed too heavy for golang. But DI is still important if we want to have inverse-of-control, also to 
-facilitate writing unit tests. So currently when coding in golang, I prefer to do DI manually.
+DI libraries are usually too heavy for golang. [Wire](https://github.com/google/wire), Google's code generator for DI, is no longer maintained.
+[Fx](https://github.com/uber-go/fx) from Uber is an option, but it uses reflection to wire things up at run time.
 
-## Mock in golang
+DI is still important if we want inversion of control, and to make unit tests easier to write. So when coding in golang, I prefer to
+do DI manually: accept interfaces in a constructor, and create everything in `main`.
+
+```go
+type Client interface {
+	GetData() (string, error)
+}
+
+type Service struct {
+	client Client
+}
+
+func NewService(client Client) *Service {
+	return &Service{client: client}
+}
+```
+
+## Mock in Golang
 
 First of all, an important thing to bear in mind is that 
 
-**You can only mock interfaces in golang. Better not to mock structs.**
+**Mock interfaces in golang, not structs.**
 
 https://stackoverflow.com/a/41054865
 
-There are some libraries like https://github.com/agiledragon/gomonkey which modifies compiled go program
-but that could be tricky and won't work on some cpu architecture: https://github.com/agiledragon/gomonkey/issues/70
+Method calls on a struct are resolved at compile time, so there is no clean way to replace them. Define a small interface
+on the side that uses the dependency, listing only the methods it needs. For a single function, a field or parameter of a function type is enough.
 
-### Use of [GoMock](https://github.com/golang/mock)
+Some libraries like https://github.com/agiledragon/gomonkey patch the running program's machine code instead, but that is tricky:
+
+- Inlining must be disabled with `go test -gcflags=all=-l`, or the patch may not take effect.
+- It is not safe for concurrent use, so it doesn't mix with parallel tests.
+- It only supports certain architectures, and the OS may refuse to let it modify code: https://github.com/agiledragon/gomonkey/issues/70
+
+### Use of [GoMock](https://github.com/uber-go/mock)
+
+The original `github.com/golang/mock` has not been maintained since June 2023. Use Uber's fork, `go.uber.org/mock`.
+To migrate, change the import path and regenerate the mocks.
 
 #### Install
 
-```bash copy
-go install github.com/golang/mock/mockgen@v1.6.0
-```
+Add the library, and the `mockgen` tool, to the module. Both then use the version pinned in `go.mod`:
 
 ```bash copy
-go get github.com/golang/mock/gomock
+go get go.uber.org/mock/gomock@v0.6.0
+go get -tool go.uber.org/mock/mockgen@v0.6.0
+```
+
+The `-tool` flag needs Go 1.24. To install `mockgen` globally instead:
+
+```bash copy
+go install go.uber.org/mock/mockgen@v0.6.0
 ```
 
 #### Generating Mocks
 
-https://github.com/chesiver/gomock-playground
-
-```bash
-mockgen -source clients/client.go -destination mocks/client.go
-```
-
-Then we can create mock client when running test. 
-
-To use mock, we must create a controller which is responsible for tracking and asserting 
-the expectations of its associated mock objects.
+Given an interface in `clients/client.go`:
 
 ```go
-func InvokeClient(client clients.Client) {
-	client.GetData()
+package clients
+
+type Client interface {
+	GetData() (string, error)
+}
+```
+
+```bash
+go tool mockgen -source=clients/client.go -destination=mocks/client.go
+```
+
+The generated package is named after the source package with a `mock_` prefix, so `mock_clients` here. Use `-package` to change it.
+
+#### Writing the Test
+
+To use a mock, we must create a controller, which is responsible for tracking and asserting
+the expectations of its associated mock objects. Each test should create its own.
+
+```go
+func InvokeClient(client clients.Client) (string, error) {
+	return client.GetData()
 }
 ```
 
@@ -68,7 +112,18 @@ func InvokeClient(client clients.Client) {
 func TestInvokeClient(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	mockClient := mock_clients.NewMockClient(ctrl)
-	mockClient.EXPECT().GetData().Times(1)
-	InvokeClient(mockClient)
+	mockClient.EXPECT().GetData().Return("data", nil).Times(1)
+
+	got, err := InvokeClient(mockClient)
+	if err != nil {
+		t.Fatalf("InvokeClient() error = %v", err)
+	}
+	if got != "data" {
+		t.Errorf("InvokeClient() = %q, want %q", got, "data")
+	}
 }
 ```
+
+- `Times(1)` is the default, and is written out here for clarity. `AnyTimes()` allows any number of calls, including none.
+- Passing `t` to `NewController` checks the expectations when the test finishes, so `ctrl.Finish()` is not needed.
+- A call that wasn't expected fails the test immediately.
