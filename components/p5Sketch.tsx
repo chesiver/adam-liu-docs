@@ -9,7 +9,18 @@ const Sketch = dynamic(() => {
     ssr: false,
 })
 
-export default function P5Sketch({ setup, draw, mousePressed, mouseDragged, mouseMoved, keyPressed }) {
+type Handler = (...args: any[]) => void;
+
+interface P5SketchProps {
+    setup: Handler;
+    draw?: Handler;
+    mousePressed?: Handler;
+    mouseDragged?: Handler;
+    mouseMoved?: Handler;
+    keyPressed?: Handler;
+}
+
+export default function P5Sketch({ setup, draw, mousePressed, mouseDragged, mouseMoved, keyPressed }: P5SketchProps) {
     return <div style={{ borderStyle: "solid", borderWidth: "2px" }}>
         <Sketch setup={setup} draw={draw} mousePressed={mousePressed} mouseDragged={mouseDragged} mouseMoved={mouseMoved} 
             keyPressed={keyPressed}

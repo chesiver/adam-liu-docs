@@ -1,7 +1,7 @@
-import antlr4 from 'antlr4';
+import { Lexer, Token } from 'antlr4';
 import JavaScriptLexer from './JavaScriptLexer';
 
-export default class JavaScriptLexerBase extends antlr4.Lexer {
+export default class JavaScriptLexerBase extends Lexer {
 
     constructor(input) {
         super(input);
@@ -36,7 +36,7 @@ export default class JavaScriptLexerBase extends antlr4.Lexer {
     nextToken() {
         var next = super.nextToken();
 
-        if (next.channel === antlr4.Token.DEFAULT_CHANNEL) {
+        if (next.channel === Token.DEFAULT_CHANNEL) {
             this.lastToken = next;
         }
         return next;

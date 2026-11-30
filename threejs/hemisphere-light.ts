@@ -1,10 +1,10 @@
 import { MutableRefObject } from "react";
 import { AnimationMixer, BackSide, Clock, Color, DirectionalLight, DirectionalLightHelper, Fog, HemisphereLight, HemisphereLightHelper, Mesh, MeshLambertMaterial, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, SphereGeometry, WebGLRenderer } from "three";
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { GUI } from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import vertexShader from './shaders/hemisphere-light/vertex-shader.vs';
 import fragmentShader from './shaders/hemisphere-light/fragment-shader.fs';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 export default function HemisphereLightExample(mountRef: MutableRefObject<HTMLDivElement>) {
     const container = mountRef.current;

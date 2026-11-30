@@ -1,10 +1,10 @@
 import { Button, Modal } from "@mui/material";
 import ThreejsEntry from "./threejsEntry";
-import { MutableRefObject, useState } from "react";
+import { Dispatch, MutableRefObject, SetStateAction, useState } from "react";
 import { WebGLRenderer } from "three";
 
 interface FullscreenThreejsProps {
-    render: (mountRef: MutableRefObject<HTMLDivElement>) => Promise<WebGLRenderer> | WebGLRenderer;
+    render: (mountRef: MutableRefObject<HTMLDivElement>, setInfo: Dispatch<SetStateAction<string>>) => Promise<WebGLRenderer> | WebGLRenderer;
 }
 
 export default function FullscreenThreejs(props: FullscreenThreejsProps) {

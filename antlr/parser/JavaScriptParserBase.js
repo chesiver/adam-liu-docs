@@ -1,7 +1,7 @@
-import antlr4 from 'antlr4';
+import { Lexer, Parser } from 'antlr4';
 import JavaScriptParser from './JavaScriptParser';
 
-export default class JavaScriptParserBase extends antlr4.Parser {
+export default class JavaScriptParserBase extends Parser {
 
     constructor(input) {
         super(input);
@@ -46,13 +46,13 @@ export default class JavaScriptParserBase extends antlr4.Parser {
     here(type) {
         const possibleIndexEosToken = this.getCurrentToken().tokenIndex - 1;
         const ahead = this._input.get(possibleIndexEosToken);
-        return ahead.channel === antlr4.Lexer.HIDDEN && ahead.type === type;
+        return ahead.channel === Lexer.HIDDEN && ahead.type === type;
     }
 
     lineTerminatorAhead() {
         let possibleIndexEosToken = this.getCurrentToken().tokenIndex - 1;
         let ahead = this._input.get(possibleIndexEosToken);
-        if (ahead.channel !== antlr4.Lexer.HIDDEN) {
+        if (ahead.channel !== Lexer.HIDDEN) {
             return false;
         }
         if (ahead.type === JavaScriptParser.LineTerminator) {

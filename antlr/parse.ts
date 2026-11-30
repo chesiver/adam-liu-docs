@@ -1,4 +1,4 @@
-import antlr4, { CharStream } from 'antlr4';
+import { CharStream, CommonTokenStream } from 'antlr4';
 import JavaScriptLexer from './parser/JavaScriptLexer';
 import JavaScriptParser, { AnonymousFunctionDeclContext, EosContext, FunctionExpressionContext, IdentifierContext, LiteralContext, LiteralExpressionContext, SourceElementContext, VarModifierContext } from './parser/JavaScriptParser';
 import JavaScriptParserVisitor from './parser/JavaScriptParserVisitor';
@@ -91,9 +91,9 @@ class Visitor extends JavaScriptParserVisitor<Result | null> {
 }
 
 export default function GetParserTree(input) {
-    const chars = new antlr4.InputStream(input) as CharStream;
+    const chars = new CharStream(input);
     const lexer = new JavaScriptLexer(chars);
-    const tokens = new antlr4.CommonTokenStream(lexer);
+    const tokens = new CommonTokenStream(lexer);
     const parser = new JavaScriptParser(tokens);
     parser.buildParseTrees = true;
     const tree = parser.program();

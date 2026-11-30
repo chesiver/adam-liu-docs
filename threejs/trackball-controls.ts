@@ -1,6 +1,6 @@
 import { MutableRefObject } from "react";
 import { AmbientLight, Color, ConeGeometry, DirectionalLight, FogExp2, Mesh, MeshPhongMaterial, OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls'
+import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js'
 
 export default function TrackballControlsExample(mountRef: MutableRefObject<HTMLDivElement>) {
 

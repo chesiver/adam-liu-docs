@@ -1,6 +1,6 @@
 import { MutableRefObject } from "react";
 import { AmbientLight, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, FogExp2, Mesh, MeshPhongMaterial, PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 
 export default function OrbitControlsExample(mountRef: MutableRefObject<HTMLDivElement>) {
     let camera, controls: OrbitControls, scene, renderer: WebGLRenderer = new WebGLRenderer();

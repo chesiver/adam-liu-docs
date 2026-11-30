@@ -1,7 +1,7 @@
 import { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { AmbientLight, BoxGeometry, Clock, Color, DirectionalLight, DoubleSide, Mesh, MeshLambertMaterial, MeshPhongMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, SRGBColorSpace, Scene, TextureLoader, Vector3, WebGLRenderer } from "three";
 import { default as AmmoLib } from 'ammo.js/builds/ammo';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import Stats from 'three/examples/jsm/libs/stats.module.js';
 
 export default async function AmmoClothExample(mountRef: MutableRefObject<HTMLDivElement>, setInfo: Dispatch<SetStateAction<string>>) {

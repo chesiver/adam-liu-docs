@@ -3,7 +3,7 @@ import { Dispatch, MutableRefObject, SetStateAction, useEffect, useRef, useState
 import { WebGLRenderer } from 'three';
 
 interface ThreejsEntryProps {
-    render: (mountRef: MutableRefObject<HTMLDivElement>, setInfo?: Dispatch<SetStateAction<string>>) => Promise<WebGLRenderer> | WebGLRenderer;
+    render: (mountRef: MutableRefObject<HTMLDivElement>, setInfo: Dispatch<SetStateAction<string>>) => Promise<WebGLRenderer> | WebGLRenderer;
 }
 
 export default function ThreejsEntry(props: ThreejsEntryProps) {
@@ -12,13 +12,19 @@ export default function ThreejsEntry(props: ThreejsEntryProps) {
     const [info, setInfo] = useState('');
 
     useEffect(() => {
-        let renderer;
+        const mount = mountRef.current;
+        let cancelled = false;
+        let renderer: WebGLRenderer | undefined;
         (async () => {
             renderer = await props.render(mountRef, setInfo);
-            mountRef.current.appendChild(renderer.domElement);
+            // The effect may be cleaned up (modal closed, StrictMode) while render is pending
+            if (!cancelled) {
+                mount.appendChild(renderer.domElement);
+            }
         })();
         return () => {
-            mountRef.current?.removeChild(renderer?.domElement);
+            cancelled = true;
+            renderer?.domElement.remove();
         }
     }, []);
 

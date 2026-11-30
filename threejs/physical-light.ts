@@ -1,8 +1,8 @@
 import { MutableRefObject } from "react";
 import { BoxGeometry, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PointLight, ReinhardToneMapping, RepeatWrapping, SRGBColorSpace, Scene, SphereGeometry, TextureLoader, WebGLRenderer } from "three";
 
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
-import { GUI } from "three/examples/jsm/libs/lil-gui.module.min";
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { GUI } from "three/examples/jsm/libs/lil-gui.module.min.js";
 
 export default function PhysicalLightExample(mountRef: MutableRefObject<HTMLDivElement>) {
     const container = mountRef.current;
