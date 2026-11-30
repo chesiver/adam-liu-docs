@@ -1,106 +1,155 @@
-## Consistency and consensus
+# Consistency and Consensus
+
+## TL;DR
+
+**Core idea: make several unreliable nodes behave like one reliable one. Linearizability is the guarantee, and consensus is how to get it with fault tolerance.**
+
+- **Linearizability** makes the system look as if there were only one copy of the data. Once a read returns a new value, all later reads must too.
+- **It costs latency all the time**, and availability when nodes are disconnected. Use it where it matters: locks, leader election, uniqueness.
+- **It isn't serializability.** Linearizability is about the recency of one object, and serializability is about transactions over many.
+- **CAP**, stated usefully: *when the network is partitioned*, choose between linearizability and availability.
+- **Causal consistency** only orders operations that depend on each other, and stays available during network problems.
+- **Lamport timestamps** give a total order that respects causality, but only after the fact. They can't decide right now whether a username is taken.
+- **Total order broadcast** (a shared log) delivers the same messages in the same order to every node. Linearizable compare-and-set, total order broadcast and consensus are equivalent: solve one and you can build the others.
+- **Two-phase commit** makes all participants commit or abort, but blocks if the coordinator crashes.
+- **Consensus** (Raft, Paxos, Zab, Viewstamped Replication) tolerates failures as long as a majority is up.
+- **Don't implement consensus yourself.** Use ZooKeeper, etcd or Consul, and protect resources with *fencing tokens*.
+
+| | Two-phase commit | Consensus |
+| --- | --- | --- |
+| **Purpose** | Nodes doing *different* work all commit or all abort | Nodes agree on the *same* value |
+| **Needs** | A yes from *every* participant | A yes from a *majority* |
+| **If the coordinator or leader fails** | Participants in doubt block until it recovers | A new leader is elected |
+| **Used by** | XA, and transactions across partitions | etcd, ZooKeeper, KRaft, replication inside Spanner and CockroachDB |
+
+| Consistency model | Guarantee | Available during a network partition |
+| --- | --- | --- |
+| **Linearizable** | Behaves as a single copy, in real-time order | No |
+| **Sequential** | One total order that respects each client's order, but may lag real time | No |
+| **Causal** | Causes are seen before effects | Yes, if clients stay with the same replicas |
+| **Eventual** | Replicas converge at some point | Yes |
+
+## Details
 
 ### Consistency guarantees
 
 Write requests arrive on different nodes at different times.
 
 Most replicated databases provide at least *eventual consistency*. The inconsistency is temporary, and eventually resolves itself (*convergence*).
+It says nothing about *when*.
 
-With weak guarantees, you need to be constantly aware of its limitations. Systems with stronger guarantees may have worse performance or be 
+With weak guarantees, you need to be constantly aware of their limitations. Systems with stronger guarantees may have worse performance or be
 less fault-tolerant than systems with weaker guarantees.
 
 ### Linearizability
 
-Make a system appear as if there were only one copy of the data, and all operaitons on it are atomic.
+Make a system appear as if there were only one copy of the data, and all operations on it are atomic.
 
 - `read(x) => v` Read from register *x*, database returns value *v*.
-- `write(x,v) => r` *r* could be *ok* or *error*.
+- `write(x, v) => r` Write *v* to register *x*, *r* could be *ok* or *error*.
+- `cas(x, v_old, v_new) => r` An atomic *compare-and-set* operation. If the value of the register *x* equals *v_old*, it is
+atomically set to *v_new*. Otherwise the register is unchanged and it returns an error.
 
-If one client read returns the new value, all subsequent reads must also return the new value.
+If one client's read returns the new value, all subsequent reads, by any client, must also return the new value.
 
-- `cas(x_old, v_old, v_new) => r` an atomic *compare-and-set* operation. If the value of the register *x* equals *v_old*, it is 
-atomically set to *v_new*. If `x != v*old` the registers is unchanged and it returns an error.
+#### Linearizability versus serializability
 
-**Serializability**: Transactions behave the same as if they had executed *some* serial order.
+- **Serializability** is an isolation property of *transactions*, which may touch many objects. They behave the same as if they had executed in
+*some* serial order, which may differ from the order in which they actually ran.
+- **Linearizability** is a recency guarantee on reads and writes of a *register* (an individual object). It doesn't group operations, so it doesn't
+prevent write skew.
+- A database that provides both is *strictly serializable*. Serializable snapshot isolation by itself isn't linearizable, because reads come
+from a snapshot.
 
-**Linearizability**: Recency guarantee on reads and writes of a register (individual object).
+#### Where it is needed
 
-#### Locking and leader election
+##### Locking and leader election
 
-To ensure that there is indeed only one leader, a lock is used. It must be linearizable: all nodes must agree which nodes owns the lock; 
-otherwise is useless.
+To ensure that there is indeed only one leader, a lock is used. It must be linearizable: all nodes must agree which node owns the lock,
+otherwise it is useless.
 
-Apache ZooKeepr and etcd are often used for distributed locks and leader election.
+Apache ZooKeeper and etcd are often used for distributed locks and leader election.
 
-#### Constraints and uniqueness guarantees
+##### Constraints and uniqueness guarantees
 
-Unique constraints, like a username or an email address require a situation similiar to a lock.
+Unique constraints, like a username or an email address, require a situation similar to a lock.
 
-A hard uniqueness constraint in relational databases requires linearizability.
+A hard uniqueness constraint in relational databases requires linearizability. Foreign keys and other constraints don't.
+
+##### Cross-channel timing dependencies
+
+Suppose that a web server stores a photo, and then puts a "resize" message on a queue. If the storage is not linearizable, the queue may be faster
+than the replication, and the resizer sees an old photo or none. The race exists because there are two communication channels.
 
 #### Implementing linearizable systems
 
 The simplest approach would be to have a single copy of the data, but this would not be able to tolerate faults.
 
-- Single-leader repolication is potentially linearizable.
-- Consensus algorithms is linearizable.
-- Multi-leader replication is not linearizable.
-- Leaderless replication is probably not linearizable.
+- **Single-leader replication** is *potentially* linearizable, if you read from the leader or from synchronously updated followers. It isn't if a node
+wrongly believes that it is still the leader, or if an asynchronous failover loses writes.
+- **Consensus algorithms** can implement linearizable storage safely.
+- **Multi-leader replication** is not linearizable.
+- **Leaderless replication** is probably not linearizable. Last write wins based on clocks isn't, and even strict quorums (*w* + *r* > *n*) can
+return the new value and then the old one when network delays vary.
 
-Multi-leader replication is often a good choice for multi-datacenter replication. On a network interruption betwen data-centers will 
-force a choice between linearizability and availability.
+#### The cost of linearizability
 
-With multi-leader configuraiton, each data center can operate normally with interruptions.
+Multi-leader replication is often a good choice for multi-datacenter replication. A network interruption between datacenters
+forces a choice between linearizability and availability.
 
-With single-leader replication, the leader must be in one of the datacenters. If the application requires linearizable reads and writes, 
-the network interruption causes the application to become unavailable.
+With a multi-leader configuration, each datacenter can continue operating normally during the interruption.
 
-- If your applicaiton *requires* linearizability, and some replicas are disconnected from the other replicas due to a network problem, 
-the some replicas cannot process request while they are disconnected (unavailable).
-- If your application *does not require*, then it can be written in a way tha each replica can process requests independently, even if 
-it is disconnected from other replicas (peg: multi-leader), becoming *available*.
+With single-leader replication, the leader must be in one of the datacenters. If the application requires linearizable reads and writes,
+the network interruption makes the application unavailable to clients that can't reach the leader's datacenter.
+
+- If your application *requires* linearizability, and some replicas are disconnected from the other replicas due to a network problem,
+then those replicas cannot process requests while they are disconnected (*unavailable*).
+- If your application *does not require* it, then it can be written in a way that each replica can process requests independently, even if
+it is disconnected from other replicas (e.g. multi-leader), and remain *available*.
 
 **If an application does not require linearizability it can be more tolerant of network problems.**
 
-#### The unhelpful CAP theorem
+##### The unhelpful CAP theorem
 
-CAP is sometimes presented as *Consistency, Availability, Partition tolerance: pick 2 out of 3*. Or being said in another way 
-*either Consistency or Available when Partitioned*.
+CAP is sometimes presented as *Consistency, Availability, Partition tolerance: pick 2 out of 3*. But network partitions are a kind of fault, so they
+happen whether you like it or not. A better way to say it is *either Consistent or Available when Partitioned*.
 
 CAP only considers one consistency model (linearizability) and one kind of fault (*network partitions*, or nodes that are alive but
- disconnected from each other). It doesn't say anything about network delays, dead nodes, or other trade-offs. CAP has been historically 
- influential, but nowadays has little practical value for designing systems.
+disconnected from each other). It doesn't say anything about network delays, dead nodes, or other trade-offs. CAP has been historically
+influential, but nowadays has little practical value for designing systems.
 
----
+*PACELC* extends it: if there is a Partition, choose Availability or Consistency, Else choose Latency or Consistency.
 
-The main reason for dropping linearizability is *performance*, not fault tolerance. Linearizabilit is slow and this is true all the time, 
-not on only during a network fault.
+##### Linearizability and performance
+
+The main reason for dropping linearizability is *performance*, not fault tolerance. Linearizability is slow, and this is true all the time,
+not only during a network fault. Even RAM on a multi-core CPU is not linearizable, unless you use a memory barrier.
 
 ### Ordering guarantees
 
-Cause comes before the effect. Causal order in the system is what happened before what (*causally consistent*).
+#### Ordering and causality
 
-*Total order* allows any two elements to be compared. Peg, natural numbers are totally ordered.
+A cause comes before its effect. If a system obeys the order imposed by causality, it is *causally consistent*.
 
-Some cases one set is greater than another one.
+- A *total order* allows any two elements to be compared. For example, natural numbers are totally ordered.
+- In a *partial order*, some elements can't be compared. For example, neither of the sets `{a, b}` and `{b, c}` contains the other.
 
-Different consistency models:
+This is the difference between the two consistency models:
 
-- Linearizablity. *total order* of operations: if the system behaves as if there is only a single copy of the data.
-- Causality. Two events are ordered if they are causally related. Causality defines *a partial order*, not a total one 
-(incomparable if they are concurrent).
+- **Linearizability** has a *total order* of operations: the system behaves as if there is only a single copy of the data, so there are no concurrent operations.
+- **Causality** defines a *partial order*. Two events are ordered if they are causally related, and incomparable if they are concurrent.
 
-Linearizability is not the only way of preserving causality. **Causal consistency is the strongest possible consistency model that does not 
-slow down due to network delays, and remains available in the face of network failures.**
+Linearizability implies causality, but it is not the only way of preserving it. **Causal consistency is the strongest possible consistency model
+that does not slow down due to network delays, and remains available in the face of network failures.**
 
-You need to know which operation *happened before*.
+You need to know which operation *happened before* another. In order to determine the causal ordering, the database needs to know which version of the data was
+read by the application. **The version number from the prior operation is passed back to the database on a write.**
 
-In order to determine the causal ordering, the database needs to know which version of the data was read by the application. **The version 
-number from the prior operation is passed back to the database on a write.**
+#### Sequence numbers
 
-We can create sequence numbers in a total order that is *consistent with causality*.
+Tracking all the causal dependencies is a lot of overhead. Instead, we can create sequence numbers in a total order that is *consistent with causality*.
 
-With a single-leader replication, the leader can simply increment a counter for each operation, and thus assign a monotonically increasing 
+With single-leader replication, the leader can simply increment a counter for each operation, and thus assign a monotonically increasing
 sequence number to each operation in the replication log.
 
 If there is not a single leader (multi-leader or leaderless database):
@@ -108,196 +157,258 @@ If there is not a single leader (multi-leader or leaderless database):
 - Attach a timestamp from a time-of-day clock.
 - Preallocate blocks of sequence numbers.
 
-The only problem is that the sequence numbers they generate are *not consistent with causality*. They do not correctly capture ordering of 
+The problem is that the sequence numbers they generate are *not consistent with causality*. They do not correctly capture the ordering of
 operations across different nodes.
 
-There is simple method for generating sequence numbers that *is* consistent with causality: *Lamport timestamps*.
+#### Lamport timestamps
 
-Each node has a unique identifier, and each node keeps a counter of the number of operations it has processed. The lamport timestamp is 
-then simply a pair of (*counter*, *node ID*). It provides total order, as if you have two timestamps one with a greater counter value is 
-the greater timestamp. If the counter values are the same, the one with greater node ID is the greater timestamp.
+There is a simple method for generating sequence numbers that *is* consistent with causality: *Lamport timestamps*.
 
-Every node and every client keeps track of the *maximum* counter value it has seen so far, and includes that maximum on every request. 
-When a node receives a request of response with a maximum counter value greater than its own counter value, it inmediately increases 
+Each node has a unique identifier, and each node keeps a counter of the number of operations it has processed. The Lamport timestamp is
+then simply a pair of (*counter*, *node ID*). This provides a total order: the greater counter value is the greater timestamp, and if the counter
+values are the same, the one with the greater node ID is the greater timestamp.
+
+Every node and every client keeps track of the *maximum* counter value it has seen so far, and includes that maximum on every request.
+When a node receives a request or response with a maximum counter value greater than its own counter value, it immediately increases
 its own counter to that maximum.
 
-As long as the maximum counter value is carried along with every operation, this scheme  ensure that the ordering from the lamport 
-timestamp is consistent with causality.
+As long as the maximum counter value is carried along with every operation, this scheme ensures that the ordering from the Lamport
+timestamps is consistent with causality.
 
-Total order of oepration only emerges after you have collected all of the operations.
+Limitations:
+- From two Lamport timestamps you can't tell whether the operations were concurrent or causally dependent. *Version vectors* can.
+- The total order only emerges after you have collected all of the operations. If two users create the same username, a node can't decide *right now*
+which one wins, because another node may be creating it with a lower timestamp.
 
-Total order broadcast:
-- Reliable delivery: If a message is delivered to one node, it is delivered to all nodes.
-- Totally ordered delivery: Mesages are delivered to every node in the same order.
+#### Clocks that respect causality
+
+- **Hybrid logical clocks** combine a physical clock with a Lamport-style counter. Timestamps stay close to real time and respect causality. CockroachDB uses them.
+- **TrueTime** in Google Spanner returns an interval that contains the actual time. Spanner waits out the uncertainty before it commits, so that
+timestamps reflect causality.
+
+#### Total order broadcast
+
+To know when the order is final, you need *total order broadcast* (also called *atomic broadcast*):
+- **Reliable delivery:** If a message is delivered to one node, it is delivered to all nodes.
+- **Totally ordered delivery:** Messages are delivered to every node in the same order.
 
 ZooKeeper and etcd implement total order broadcast.
 
-If every message represents a write to the database, and every replica processes the same writes in the same order, then the replcias 
-will remain consistent with each other (*state machine replication*).
+If every message represents a write to the database, and every replica processes the same writes in the same order, then the replicas
+will remain consistent with each other (*state machine replication*). The processing must be deterministic.
 
-A node is not allowed to retroactgively insert a message into an earlier position in the order if subsequent messages have already been dlivered.
+A node is not allowed to retroactively insert a message into an earlier position in the order if subsequent messages have already been delivered.
 
 Another way of looking at total order broadcast is that it is a way of creating a *log*. Delivering a message is like appending to the log.
 
-If you have total order broadcast, you can build linearizable storage on top of it.
+##### Linearizable storage from total order broadcast
 
-Because log entries are delivered to all nodes in the same order, if therer are several concurrent writes, all nodes will agree on which 
-one came first. Choosing the first of the conflicting writes as the winner and aborting later ones ensures that all nodes agree on whether 
-a write was commited or aborted.
+To claim a username with a linearizable compare-and-set:
+1. Append a message to the log, tentatively claiming the username.
+2. Read the log, and wait for your own message to be delivered back to you.
+3. If the first claim for the username is yours, you succeeded. Otherwise, abort.
 
-This procedure ensures linearizable writes, it doesn't guarantee linearizable reads.
+Because log entries are delivered to all nodes in the same order, if there are several concurrent writes, all nodes will agree on which
+one came first. Choosing the first of the conflicting writes as the winner and aborting later ones ensures that all nodes agree on whether
+a write was committed or aborted.
 
-To make reads linearizable:
-- You can sequence reads through the log by appending a message, reading the log, and performing the actual read when the message is delivered 
-back to you (etcd works something like this).
-- Fetch the position of the latest log message in a linearizable way, you can query that position to be delivered to you, and then perform the 
-read (idea behind ZooKeeper's `sync()`).
-- You can make your read from a replica that is synchronously updated on writes.
+This procedure ensures linearizable writes, but it doesn't guarantee linearizable reads. To make reads linearizable:
+- Sequence reads through the log: append a message, read the log, and perform the actual read when the message is delivered back to you.
+- If you can fetch the position of the latest log message in a linearizable way, query that position, wait for all entries up to it, and then perform
+the read. etcd's Raft library does this without writing to the log: the leader checks with a quorum that it is still the leader, and then shares a safe
+*read index*.
+- Read from a replica that is synchronously updated on writes.
 
-For every message you want to send through total order broadcast, you increment-and-get the linearizable integer and then attach the value 
-you got from the register as a sequence number to the message. YOu can send the message to all nodes, and the recipients will deliver 
-the message consecutively by sequence number.
+> ZooKeeper's `sync()` is based on the second idea, but its documentation warns that `sync` is not a quorum operation, so a stale leader could
+> still serve stale data in rare cases.
+
+##### Total order broadcast from linearizable storage
+
+For every message you want to send through total order broadcast, you increment-and-get a linearizable integer, and attach the value
+you got as a sequence number to the message. You can then send the message to all nodes, and the recipients deliver the messages consecutively by
+sequence number. Unlike Lamport timestamps, these numbers have no gaps: a node that has delivered 4 and receives 6 knows that it must wait for 5.
+
+The hard part is making that integer survive a node failure, which leads to consensus.
 
 ### Distributed transactions and consensus
 
 Basically *getting several nodes to agree on something*.
 
 There are situations in which it is important for nodes to agree:
-- Leader election: All nodes need to agree on which node is the leader.
-- Atomic commit: Get all nodes to agree on the outcome of the transacction, either they all abort or roll back.
+- **Leader election:** All nodes need to agree on which node is the leader.
+- **Atomic commit:** Get all nodes to agree on the outcome of the transaction: either they all commit, or they all abort.
+
+> The *FLP result* proves that no deterministic algorithm can always reach consensus in an asynchronous system if a node may crash. It assumes that
+> there are no clocks or timeouts. With timeouts to suspect crashed nodes, or with random numbers, consensus is solvable in practice.
 
 #### Atomic commit and two-phase commit (2PC)
 
-A transaction either succesfully *commit*, or *abort*. Atomicity prevents half-finished results.
+A transaction either successfully *commits*, or *aborts*. Atomicity prevents half-finished results.
 
-On a single node, transaction commitment depends on the *order* in which data is writen to disk: first the data, then the commit record.
+On a single node, transaction commitment depends on the *order* in which data is written to disk: first the data, then the commit record.
 
-2PC uses a coordinartor (*transaction manager*). When the application is ready to commit, the coordinator begins phase 1: it sends a 
-*prepare* request to each of the nodes, asking them whether are able to commit.
+2PC uses a coordinator (*transaction manager*). When the application is ready to commit, the coordinator begins phase 1: it sends a
+*prepare* request to each of the nodes, asking them whether they are able to commit.
 
-* If all participants reply "yes", the coordinator sends out a *commit* request in phase 2, and the commit takes place.
-* If any of the participants replies "no", the coordinator sends an *abort* request to all nodes in phase 2.
+- If all participants reply "yes", the coordinator sends out a *commit* request in phase 2, and the commit takes place.
+- If any of the participants replies "no", the coordinator sends an *abort* request to all nodes in phase 2.
 
-When a participant votes "yes", it promises that it will definitely be able to commit later; and once the coordiantor decides, that decision 
+When a participant votes "yes", it promises that it will definitely be able to commit later. Once the coordinator decides, that decision
 is irrevocable. Those promises ensure the atomicity of 2PC.
 
-If one of the participants or the network fails during 2PC (prepare requests fail or time out), the coordinator aborts the transaction. 
-If any of the commit or abort request fail, the coordinator retries them indefinitely.
+If one of the participants or the network fails during the prepare phase (a prepare request fails or times out), the coordinator aborts the transaction.
+If any of the commit or abort requests fail, the coordinator retries them indefinitely.
 
 If the coordinator fails before sending the prepare requests, a participant can safely abort the transaction.
 
-The only way 2PC can complete is by waiting for the coordinator to revover in case of failure. This is why the coordinator must write its 
-commit or abort decision to a transaction log on disk before sending commit or abort requests to participants.
+But after voting "yes", a participant can no longer abort on its own. It is *in doubt* until it hears from the coordinator. The only way 2PC can complete is by
+waiting for the coordinator to recover. This is why the coordinator must write its commit or abort decision to a transaction log on disk before sending
+commit or abort requests to participants.
 
 #### Three-phase commit
 
-2PC is also called a *blocking* atomic commit protocol, as 2Pc can become stuck waiting for the coordinator to recover.
+2PC is called a *blocking* atomic commit protocol, as it can become stuck waiting for the coordinator to recover.
 
-There is an alternative called *three-phase commit* (3PC) that requires a *perfect failure detector*.
+There is an alternative called *three-phase commit* (3PC), which assumes bounded network delays and response times. In a system with unbounded delays
+it can't guarantee atomicity. Nonblocking atomic commit requires a *perfect failure detector*, so 2PC continues to be used.
 
----
+#### Distributed transactions in practice
 
-Distributed transactions carry a heavy performance penalty due the disk forcing in 2PC required for crash recovery and additional network 
+Distributed transactions carry a heavy performance penalty, due to the disk forcing required for crash recovery in 2PC and the additional network
 round-trips.
 
-XA (X/Open XA for eXtended Architecture) is a standard for implementing two-phase commit across heterogeneous technologies. Supported by 
-many traditional relational databases (PostgreSQL, MySQL, DB2, SQL Server, and Oracle) and message brokers (ActiveMQ, HornetQ, MSQMQ, and IBM MQ).
+There are two different kinds:
 
-The problem with *locking* is that database transactions usually take a row-level exclusive lock on any rows they modify, to prevent dirty writes.
+- **Database-internal:** all participants run the same database software, as in Spanner, CockroachDB or FoundationDB. The protocol can be optimized, and replicating
+the coordinator and the participants with consensus removes the single point of failure. These can work quite well.
+- **Heterogeneous:** participants are different technologies, such as a database and a message broker. This is much more challenging.
 
-While those locks are held, no other transaction can modify those rows.
+XA (*eXtended Architecture*, by X/Open) is a standard for implementing two-phase commit across heterogeneous technologies. It is supported by
+many traditional relational databases (PostgreSQL, MySQL, DB2, SQL Server, and Oracle) and message brokers (ActiveMQ, MSMQ, and IBM MQ).
 
-When a coordinator fails, *orphaned* in-doubt transactions do ocurr, and the only way out is for an administrator to manually decide 
-whether to commit or roll back the transaction.
+##### Holding locks while in doubt
+
+Database transactions usually take a row-level exclusive lock on any rows they modify, to prevent dirty writes. A transaction that is in doubt keeps its locks.
+
+While those locks are held, no other transaction can modify those rows. Depending on the database, they may not even be able to read them.
+
+##### Recovering from coordinator failure
+
+If the coordinator's log is lost or corrupted, *orphaned* in-doubt transactions do occur, and they don't go away by rebooting. The way out is for an
+administrator to manually decide whether to commit or roll back each one. Many XA implementations have an emergency escape hatch called *heuristic decisions*,
+where a participant decides by itself. *Heuristic* here is a euphemism for *probably breaking atomicity*.
+
+##### Alternatives to heterogeneous transactions
+
+To process a message and update a database exactly once without XA, write the message ID to the database in the same transaction as the update, and skip
+messages whose ID is already there. To publish a message when a row changes, write it to an *outbox* table in the same transaction, and let a separate process
+send it.
 
 #### Fault-tolerant consensus
 
-One or more nodes may *propose* values, and the consensus algorithm *decides* on those values.
+One or more nodes may *propose* values, and the consensus algorithm *decides* on one of those values.
 
-Consensus algorithm must satisfy the following properties:
-- Uniform agreement: No two nodes decide differently.
-- Integrity: No node decides twice.
-- Validity: If a node decides the value *v*, then *v* was proposed by some node.
-- Termination: Every node that does not crash eventually decides some value.
+A consensus algorithm must satisfy the following properties:
+- **Uniform agreement:** No two nodes decide differently.
+- **Integrity:** No node decides twice.
+- **Validity:** If a node decides the value *v*, then *v* was proposed by some node.
+- **Termination:** Every node that does not crash eventually decides some value.
 
-If you don't care about fault tolerance, then satisfying the first three properties is easy: you can just hardcode one node to be the 
+If you don't care about fault tolerance, then satisfying the first three properties is easy: you can just hardcode one node to be the
 "dictator" and let that node make all of the decisions.
 
-The termination property formalises the idea of fault tolerance. Even if some nodes fail, the other nodes must still reach a decision. 
-Termination is a liveness property, whereas the other three are safety properties.
+The termination property formalises the idea of fault tolerance. Even if some nodes fail, the other nodes must still reach a decision.
+Termination is a *liveness* property, whereas the other three are *safety* properties. Safety holds even if a majority of nodes fail: the system stops, but it
+doesn't make wrong decisions.
 
-**The best-known fault-tolerant consensus algorithms are Viewstamped Replication (VSR), Paxos, Raft and Zab.**
+**The best-known fault-tolerant consensus algorithms are Viewstamped Replication (VSR), Paxos, Raft and Zab.** Most of them decide on a *sequence* of values,
+which makes them total order broadcast algorithms.
 
 Total order broadcast requires messages to be delivered exactly once, in the same order, to all nodes.
 
 So total order broadcast is equivalent to repeated rounds of consensus:
-- Due to agreement property, all nodes decide to deliver the same messages in the same order.
+- Due to agreement, all nodes decide to deliver the same messages in the same order.
 - Due to integrity, messages are not duplicated.
-- Due to validity, messages are not corrupted.
+- Due to validity, messages are not corrupted and not made up.
 - Due to termination, messages are not lost.
 
 ##### Single-leader replication and consensus
 
-All of the consensus protocols dicussed so far internally use a leader, but they don't guarantee that the lader is unique. Protocols 
-define an *epoch number* (*ballot number* in Paxos, *view number* in Viewstamped Replication, and *term number* in Raft). Within each epoch, 
+All of the consensus protocols discussed so far internally use a leader in some form, but they don't guarantee that the leader is unique. Protocols
+define an *epoch number* (*ballot number* in Paxos, *view number* in Viewstamped Replication, and *term number* in Raft). Within each epoch,
 the leader is unique.
 
-Every time the current leader is thought to be dead, a vote is started among the nodes to elect a new leader. This election is given an 
-incremented epoch number, and thus epoch numbers are totallly ordered and monotonically increasing. If there is a conflic, the leader 
+Every time the current leader is thought to be dead, a vote is started among the nodes to elect a new leader. This election is given an
+incremented epoch number, and thus epoch numbers are totally ordered and monotonically increasing. If there is a conflict, the leader
 with the higher epoch number prevails.
 
-A node cannot trust its own judgement. It must collect votes from a *quorum* of nodes. For every decision that a leader wants to make, 
+A node cannot trust its own judgement. It must collect votes from a *quorum* of nodes. For every decision that a leader wants to make,
 it must send the proposed value to the other nodes and wait for a quorum of nodes to respond in favor of the proposal.
 
-There are two rounds of voting, once to choose a leader, and second time to vote on a leader's proposal. The quorums for those two votes 
-must overlap.
+There are two rounds of voting, one to choose a leader, and a second to vote on a leader's proposal. The quorums for those two votes
+must overlap, so that at least one node that voted on a proposal also took part in the most recent election.
 
-The biggest difference with 2PC, is that 2PC requires a "yes" vote for *every* participant.
+The biggest difference with 2PC is that 2PC requires a "yes" vote from *every* participant, and that its coordinator is not elected.
 
-The benefits of consensus come at a cost. The process by which nodes vote on proposals before they are decided is kind of synchronous replication.
+##### Limitations of consensus
 
-Consensus always require a strict majority to operate.
-
-Most consensus algorithms assume a fixed set of nodes that participate in voting, which means that you can't just add or remove nodes in 
-the cluster. *Dynamic membership* extensions are much less well understood than static membership algorithms.
-
-Consensus systems rely on timeouts to detect failed nodes. In geographically distributed systems, it often happens that a node falsely 
-believes the leader to have failed due to a network issue. This implies frequest leader elecctions resulting in terrible performance, 
+The benefits of consensus come at a cost:
+- The process by which nodes vote on proposals before they are decided is a kind of synchronous replication.
+- It always requires a strict majority to operate: 3 nodes to tolerate 1 failure, and 5 to tolerate 2. Adding nodes doesn't add throughput.
+- Most consensus algorithms assume a fixed set of nodes that participate in voting, which means that you can't just add or remove nodes in
+the cluster. *Dynamic membership* extensions are less well understood than static membership algorithms.
+- Consensus systems rely on timeouts to detect failed nodes. In geographically distributed systems, it often happens that a node falsely
+believes the leader to have failed due to a network issue. Frequent leader elections result in terrible performance,
 spending more time choosing a leader than doing any useful work.
 
 #### Membership and coordination services
 
 ZooKeeper or etcd are often described as "distributed key-value stores" or "coordination and configuration services".
 
-They are designed to hold small amounts of data that can fit entirely in memory, you wouldn't want to store all of your application's data 
+They are designed to hold small amounts of data that can fit entirely in memory, so you wouldn't want to store all of your application's data
 here. Data is replicated across all the nodes using a fault-tolerant total order broadcast algorithm.
 
-ZooKeeper is modeled after Google's Chubby lock service and it provides some useful features:
-- Linearizable atomic operations: Usuing an atomic compare-and-set operation, you can implement a lock.
-- Total ordering of operations: When some resource is protected by a lock or lease, you need a *fencing token* to prevent clients from 
-conflicting with each other in the case of a process pause. The fencing token is some number that monotonically increases every time the 
+ZooKeeper is modeled after Google's [Chubby](/distributed-system/case-study/chubby) lock service and it provides some useful features:
+- **Linearizable atomic operations:** Using an atomic compare-and-set operation, you can implement a lock. Writes are linearizable, but reads can be stale by default.
+In etcd, reads are linearizable by default.
+- **Total ordering of operations:** When some resource is protected by a lock or lease, you need a *fencing token* to prevent clients from
+conflicting with each other in the case of a process pause. The fencing token is some number that monotonically increases every time the
 lock is acquired.
-- Failure detection: Clients maintain a long-lived session on ZooKeeper servers. When a ZooKeeper node fails, the session remains active. 
-When ZooKeeper declares the session to be dead all locks held are automatically released.
-- Change notifications: Not only can one client read locks and values, it can also watch them for changes.
+- **Failure detection:** Clients maintain a long-lived session on ZooKeeper servers. If a ZooKeeper node fails, the session remains active.
+When heartbeats stop for longer than the session timeout, ZooKeeper declares the session dead, and locks it held (*ephemeral nodes*) are automatically released.
+- **Change notifications:** Not only can one client read locks and values, it can also watch them for changes.
 
-ZooKeeper is super useful for distributed coordination.
+##### Fencing tokens
 
-ZooKeeper/Chubby model works well when you have several instances of a process or service, and one of them needs to be chosen as a leader 
-or primary. If the leader fails, one of the other nodes should take over. This is useful for single-leader databases and for job schedulers 
+A lease alone doesn't protect a resource:
+1. Client 1 gets the lease with token 33, and then pauses, for example for a long garbage collection.
+2. The lease expires. Client 2 gets it with token 34, and writes to the storage.
+3. Client 1 wakes up, still believes that it holds the lease, and sends a write with token 33.
+4. The storage has already seen token 34, so it rejects token 33.
+
+The last step is essential: the *resource itself* must check the token.
+
+##### Allocating work to nodes
+
+The ZooKeeper/Chubby model works well when you have several instances of a process or service, and one of them needs to be chosen as a leader
+or primary. If the leader fails, one of the other nodes should take over. This is useful for single-leader databases and for job schedulers
 and similar stateful systems.
 
-ZooKeeper runs on a fixed number of nodes, and performs its majority votes among those nodes while supporting a potentially large number of 
+ZooKeeper runs on a fixed number of nodes, and performs its majority votes among those nodes while supporting a potentially large number of
 clients.
 
-The kind of data managed by ZooKeeper is quite slow-changing like "the node running on 10.1.1.23 is the leader for partition 7". It is not 
-intended for storing the runtime state of the application. If application state needs to be replicated there are other tools 
+The kind of data managed by ZooKeeper is quite slow-changing, like "the node running on 10.1.1.23 is the leader for partition 7". It is not
+intended for storing the runtime state of the application. If application state needs to be replicated there are other tools
 (like Apache BookKeeper).
 
-ZooKeeper, etcd, and Consul are also often used for *service discovery*, find out which IP address you need to connect to in order to 
-reach a particular service. In cloud environments, it is common for virtual machines to continually come an go, you often don't know 
-the IP addresses of your services ahead of time. Your services when they start up they register their network endpoints ina  service registry,
- where they can then be found by other services.
+##### Service discovery
 
-ZooKeeper and friends can be seen as part of a long history of research into *membership services*, determining which nodes are currently active
-and live members of a cluster.
+ZooKeeper, etcd, and Consul are also often used for *service discovery*, to find out which IP address you need to connect to in order to
+reach a particular service. In cloud environments, it is common for virtual machines to continually come and go, so you often don't know
+the IP addresses of your services ahead of time. When your services start up, they register their network endpoints in a service registry,
+where they can then be found by other services. Service discovery doesn't need consensus by itself: a cached and slightly stale answer is usually fine, as with DNS.
+
+##### Membership services
+
+ZooKeeper and friends can be seen as part of a long history of research into *membership services*, which determine which nodes are currently active
+and live members of a cluster. A node may still be wrongly declared dead, but it is useful that all nodes agree on which nodes are members.
