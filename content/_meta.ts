@@ -8,7 +8,6 @@ export default {
     "study-compiler": "Study Compiler",
     "distributed-system": "Distributed System",
     "bash": "Bash",
-    "draw-io": "Draw.io",
     "network-io": "Network I/O",
     "vercel-commands": "Vercel commands",
     "about": {
