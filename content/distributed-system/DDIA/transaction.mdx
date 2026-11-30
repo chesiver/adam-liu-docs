@@ -102,8 +102,9 @@ are simply given the old value.
 
 There are still plenty of ways in which you can have concurrency bugs when using read committed.
 
-In a *nonrepeatable read*, or *read skew*, a transaction sees different parts of the database at different points in time. For example, Alice has $500 in
-each of two accounts. She reads the first one before a transfer of $100 to it commits, and the second one after, and appears to have only $900.
+In a *nonrepeatable read*, or *read skew*, a transaction sees different parts of the database at different points in time. For example, Alice has 500 dollars in
+each of two accounts, and a transaction moves 100 dollars from the second to the first. She reads the first one before it commits and the second one after, and
+appears to have only 900 dollars.
 
 There are some situations that cannot tolerate such temporary inconsistencies:
 - **Backups.** During the time that the backup process is running, writes will continue to be made to the database. If you need to restore
