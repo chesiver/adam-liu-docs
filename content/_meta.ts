@@ -1,6 +1,6 @@
 export default {
     "index": "Introduction",
-    "graphics": "Graphics",
+    "graphics": "Graphics && Visualization",
     "recommendation": "Recommendation",
     "golang": "Golang",
     "cplusplus": "C++",

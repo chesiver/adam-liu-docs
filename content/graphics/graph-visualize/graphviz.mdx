@@ -1,0 +1,113 @@
+# Graphviz
+
+[Graphviz](https://graphviz.org/) is open source graph visualization software. It reads a graph written in the
+**DOT** language, computes a layout, and writes it out as SVG, PNG, PDF and other formats.
+
+## DOT language
+
+- `graph` is undirected and connects nodes with `--`. `digraph` is directed and uses `->`.
+- Nodes are created the first time they are mentioned, so declare one only to give it attributes.
+- Attributes go in square brackets: `a [shape=box, label="Start"]`.
+- `node [...]` and `edge [...]` set defaults for what follows in the same graph or subgraph.
+- A subgraph whose name starts with `cluster` is drawn as a box around its nodes, by engines that support clusters.
+
+## Layout engines
+
+The same DOT source can be laid out in different ways:
+
+| Engine | Layout |
+| --- | --- |
+| `dot` | Hierarchical layers, the usual choice for directed graphs |
+| `neato` | Spring model |
+| `fdp` | Force-directed |
+| `sfdp` | Scalable force-directed, for large graphs |
+| `circo` | Circular |
+| `twopi` | Radial, rings around a root node |
+| `osage` | Clustered graphs packed into boxes |
+| `patchwork` | Squarified treemap |
+
+`dot` aims edges in one direction and uses heuristics to reduce edge crossings and edge length. The result is
+usually good, but not guaranteed to be optimal.
+
+## Command line
+
+```bash
+dot -Tsvg graph.dot -o graph.svg
+# -K picks another layout engine
+dot -Kneato -Tpng graph.dot -o graph.png
+```
+
+## In the browser
+
+Although Graphviz is written in C, it has been compiled to WebAssembly, so it also runs in browsers and Node.js:
+
+- [hpcc-js-wasm](https://github.com/hpcc-systems/hpcc-js-wasm), published as `@hpcc-js/wasm-graphviz`.
+  The older `@hpcc-js/wasm` is kept as a meta package.
+- [viz-js](https://github.com/mdaines/viz-js), published as `@viz-js/viz`
+
+This site uses a remark plugin, [remark-hpcc-graphviz-svg](https://github.com/chesiver/remark-hpcc-graphviz-svg).
+It renders `dot` code blocks to inline SVG at build time with `@hpcc-js/wasm`, so readers don't download Graphviz.
+
+## Example
+
+```
+digraph G {
+
+	subgraph cluster_0 {
+		style=filled;
+		color=lightgrey;
+		node [style=filled,color=white];
+		a0 -> a1 -> a2 -> a3;
+		label = "process #1";
+	}
+
+	subgraph cluster_1 {
+		node [style=filled];
+		b0 -> b1 -> b2 -> b3;
+		label = "process #2";
+		color=blue
+	}
+	start -> a0;
+	start -> b0;
+	a1 -> b3;
+	b2 -> a3;
+	a3 -> a0;
+	a3 -> end;
+	b3 -> end;
+
+	start [shape=Mdiamond];
+	end [shape=Msquare];
+}
+```
+
+Rendered as
+
+```dot
+digraph G {
+
+	subgraph cluster_0 {
+		style=filled;
+		color=lightgrey;
+		node [style=filled,color=white];
+		a0 -> a1 -> a2 -> a3;
+		label = "process #1";
+	}
+
+	subgraph cluster_1 {
+		node [style=filled];
+		b0 -> b1 -> b2 -> b3;
+		label = "process #2";
+		color=blue
+	}
+	start -> a0;
+	start -> b0;
+	a1 -> b3;
+	b2 -> a3;
+	a3 -> a0;
+	a3 -> end;
+	b3 -> end;
+
+	start [shape=Mdiamond];
+	end [shape=Msquare];
+}
+```

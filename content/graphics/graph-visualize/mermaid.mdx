@@ -1,0 +1,79 @@
+# Mermaid
+
+[Mermaid](https://github.com/mermaid-js/mermaid) is a JavaScript library that renders diagrams from Markdown-inspired
+text. It runs directly in the browser, so it needs no server or Graphviz. GitHub, GitLab and many docs tools support
+it in Markdown.
+
+Nextra, which builds this site, supports `mermaid` code blocks out of the box. A diagram is drawn in your browser when
+you scroll to it, and it follows the light or dark theme.
+
+## Diagram types
+
+| Keyword | Diagram |
+| --- | --- |
+| `flowchart` | Flowchart |
+| `sequenceDiagram` | Sequence diagram |
+| `classDiagram` | Class diagram |
+| `stateDiagram-v2` | State diagram |
+| `erDiagram` | Entity relationship diagram |
+| `gantt` | Gantt chart |
+| `gitGraph` | Git branches and commits |
+| `mindmap` | Mind map |
+| `timeline` | Timeline |
+| `pie` | Pie chart |
+
+There are more, some still in beta. See the [full list](https://mermaid.js.org/intro/).
+
+## Layout
+
+Mermaid has used `elk` as the default layout for flowcharts and several other graph diagrams since version 12.
+Earlier versions, including the version 11 used by this site, default to `dagre`. Compared with Graphviz, you get
+less control over where things go.
+
+## Sequence diagram
+
+`->>` draws a solid arrow and `-->>` a dashed one, usually for replies. Adding `+` activates the receiver, and `-`
+deactivates the sender. Activations of the same participant can be stacked, as John's are here:
+
+```
+sequenceDiagram
+    Alice->>+John: Hello John, how are you?
+    Alice->>+John: John, can you hear me?
+    John-->>-Alice: Hi Alice, I can hear you!
+    John-->>-Alice: I feel great!
+```
+
+Rendered as
+
+```mermaid
+sequenceDiagram
+    Alice->>+John: Hello John, how are you?
+    Alice->>+John: John, can you hear me?
+    John-->>-Alice: Hi Alice, I can hear you!
+    John-->>-Alice: I feel great!
+```
+
+## Flowchart
+
+`TD` lays the chart out from top to bottom, and `LR` from left to right. The brackets set the node shape: `[ ]` is a
+rectangle, `( )` has rounded corners, and `{ }` is a diamond. Text between `|` characters labels the arrow:
+
+```
+flowchart TD
+    A[Christmas] -->|Get money| B(Go shopping)
+    B --> C{Let me think}
+    C -->|One| D[Laptop]
+    C -->|Two| E[iPhone]
+    C -->|Three| F[Car]
+```
+
+Rendered as
+
+```mermaid
+flowchart TD
+    A[Christmas] -->|Get money| B(Go shopping)
+    B --> C{Let me think}
+    C -->|One| D[Laptop]
+    C -->|Two| E[iPhone]
+    C -->|Three| F[Car]
+```

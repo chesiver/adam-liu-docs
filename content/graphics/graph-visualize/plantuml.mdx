@@ -1,0 +1,92 @@
+# PlantUML
+
+[PlantUML](https://plantuml.com/) generates UML and other diagrams from text. Graphviz can be configured to produce
+UML-like diagrams, but that's labor intensive. PlantUML provides the UML syntax and shapes instead.
+
+## Relation to Graphviz
+
+PlantUML, written in Java, uses Graphviz to lay out some diagrams and its own code for the rest:
+
+| Layout | Diagrams |
+| --- | --- |
+| Needs Graphviz by default | Use case, class, object, component, deployment, state, legacy activity |
+| Doesn't need Graphviz | Everything else, such as sequence, activity (new syntax), timing, Gantt, mind map, JSON, YAML |
+
+Two other layout engines work without a Graphviz install:
+
+- **Smetana**, a Java port of Graphviz inside PlantUML: `!pragma layout smetana` (experimental)
+- **ELK**, the Eclipse Layout Kernel: `!pragma layout elk` (alpha, bundled since 1.2024.6)
+
+## Ways to render
+
+- **Locally**, with Java: `java -jar plantuml.jar diagram.puml`
+- **On a server.** The public one at https://www.plantuml.com/plantuml/uml/ is free, and takes the encoded diagram
+  text as part of the URL. You can also host your own.
+- **In the browser.** PlantUML now has a
+  [native JavaScript build](https://plantuml.github.io/plantuml/js-plantuml/index.html), made with TeaVM and Viz.js.
+  It replaces the discontinued [plantuml-core](https://github.com/plantuml/plantuml-core).
+
+This site uses the public server through the remark plugin
+[remark-simple-plantuml](https://github.com/akebifiky/remark-simple-plantuml). It replaces each `plantuml` code block
+with an image whose URL contains the encoded diagram.
+
+> The encoding is not encryption: anyone with the URL can decode the diagram, and the public server receives it.
+> Use your own server or a local render for anything confidential.
+
+## C4 model
+
+[C4-PlantUML](https://github.com/plantuml-stdlib/C4-PlantUML) adds the [C4 model](https://c4model.com/), which
+describes software architecture at four zoom levels. Good for system design interviews!
+
+| Level | Shows | Include |
+| --- | --- | --- |
+| **Context** | The system, its users and the systems around it | `C4_Context` |
+| **Container** | The apps, services and data stores inside the system | `C4_Container` |
+| **Component** | The main parts inside one container | `C4_Component` |
+| **Code** | Classes and other code details | Ordinary UML class diagrams |
+
+C4-PlantUML ships with PlantUML's standard library, so `!include <C4/C4_Context>` works without downloading anything.
+
+## Example
+
+A system context diagram:
+
+```
+@startuml
+!include <C4/C4_Context>
+title System Context diagram for Internet Banking System
+
+Person(customer, "Personal Banking Customer", "A customer of the bank, with personal bank accounts.")
+System(banking_system, "Internet Banking System", "Allows customers to view information about their bank accounts, and make payments.")
+
+System_Ext(mail_system, "E-mail system", "The internal Microsoft Exchange e-mail system.")
+System_Ext(mainframe, "Mainframe Banking System", "Stores all of the core banking information about customers, accounts, transactions, etc.")
+
+Rel(customer, banking_system, "Uses")
+Rel_Back(customer, mail_system, "Sends e-mails to")
+Rel_Neighbor(banking_system, mail_system, "Sends e-mails", "SMTP")
+Rel(banking_system, mainframe, "Uses")
+
+@enduml
+```
+
+Rendered as
+
+```plantuml
+@startuml
+!include <C4/C4_Context>
+title System Context diagram for Internet Banking System
+
+Person(customer, "Personal Banking Customer", "A customer of the bank, with personal bank accounts.")
+System(banking_system, "Internet Banking System", "Allows customers to view information about their bank accounts, and make payments.")
+
+System_Ext(mail_system, "E-mail system", "The internal Microsoft Exchange e-mail system.")
+System_Ext(mainframe, "Mainframe Banking System", "Stores all of the core banking information about customers, accounts, transactions, etc.")
+
+Rel(customer, banking_system, "Uses")
+Rel_Back(customer, mail_system, "Sends e-mails to")
+Rel_Neighbor(banking_system, mail_system, "Sends e-mails", "SMTP")
+Rel(banking_system, mainframe, "Uses")
+
+@enduml
+```
